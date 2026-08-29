@@ -59,12 +59,22 @@ def plot_convergence():
     ax.plot(generations, ml_history, color='green',
             linewidth=2, label='ML-GHCA (ours)', alpha=0.85)
 
-    # Mark the point where each method first reaches its final best value
+    # Mark the point where each method first comes within a small
+    # tolerance of its final best value. Exact float equality is too
+    # fragile here: ties or near-plateaus get misread as "instant
+    # convergence" and can produce misleading claims like "converges
+    # 100% earlier" when a run simply starts close to its own final
+    # value. A relative tolerance band is more robust.
+    CONVERGENCE_TOLERANCE = 0.01  # within 1% of final value counts as converged
+
     ghca_final = ghca_history[-1]
     ml_final   = ml_history[-1]
 
-    ghca_conv_gen = next(i for i, v in enumerate(ghca_history) if v == ghca_final)
-    ml_conv_gen   = next(i for i, v in enumerate(ml_history)   if v == ml_final)
+    ghca_threshold = ghca_final * (1 + CONVERGENCE_TOLERANCE)
+    ml_threshold   = ml_final * (1 + CONVERGENCE_TOLERANCE)
+
+    ghca_conv_gen = next(i for i, v in enumerate(ghca_history) if v <= ghca_threshold)
+    ml_conv_gen   = next(i for i, v in enumerate(ml_history)   if v <= ml_threshold)
 
     ax.axvline(x=ghca_conv_gen, color='blue', linestyle='--',
                alpha=0.5, linewidth=1.2,
@@ -95,11 +105,20 @@ def plot_convergence():
     print(f"ML-GHCA final cost    : {round(ml_final, 2)}")
     print(f"ML-GHCA converges at  : Generation {ml_conv_gen}")
     print(f"")
-    if ml_conv_gen < ghca_conv_gen:
+    if ghca_conv_gen == 0 and ml_conv_gen == 0:
+        print("Note: Both methods were within tolerance of their final cost at")
+        print("generation 0 (i.e. the HC warm-start already nearly solved this")
+        print("problem). This problem size is too easy to show a convergence-speed")
+        print("difference; try a larger problem (more jobs/ops) for a meaningful graph.")
+    elif ml_conv_gen < ghca_conv_gen:
         faster = round((1 - ml_conv_gen / ghca_conv_gen) * 100, 1)
         print(f"ML-GHCA converges {faster}% earlier than GHCA")
+    elif ml_conv_gen > ghca_conv_gen:
+        slower = round((ml_conv_gen / ghca_conv_gen - 1) * 100, 1)
+        print(f"Note: On this problem GHCA converged {slower}% earlier than ML-GHCA.")
+        print("Report this honestly rather than only showing runs favorable to ML-GHCA.")
     else:
-        print(f"Note: On this problem GHCA converged first. Try seed=42 or larger problem.")
+        print("Note: Both methods converged at the same generation on this problem.")
 
 
 if __name__ == "__main__":

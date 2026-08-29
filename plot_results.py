@@ -1,7 +1,7 @@
 # ============================================================
 # PLOT_RESULTS.PY
 # Generates all graphs needed for the paper
-# 4 graphs total
+# 5 graphs total — aligned with main.py CSV schema
 # ============================================================
 
 import csv
@@ -11,46 +11,90 @@ import os
 
 os.makedirs("results", exist_ok=True)
 
-# --- LOAD DATA ---
-def load_results():
-    problems = []
-    baseline_oct, ghca_oct, ml_oct = [], [], []
-    baseline_lb, ghca_lb, ml_lb = [], [], []
-    baseline_cost, ghca_cost, ml_cost = [], [], []
-    pct_improvement = []
+REQUIRED_COLUMNS = [
+    "Problem",
+    "Baseline_OCT", "Baseline_LB", "Baseline_Cost",
+    "GHCA_OCT", "GHCA_LB", "GHCA_Cost",
+    "Heuristic_OCT", "Heuristic_LB", "Heuristic_Cost",
+    "MLGHCA_OCT", "MLGHCA_LB", "MLGHCA_Cost",
+    "Pct_Improvement_vs_Baseline",
+    "Pct_Improvement_vs_GHCA",
+    "Pct_Improvement_vs_Heuristic",
+]
 
-    with open("results/benchmark_results.csv", "r") as f:
+
+def load_results():
+    with open("results/benchmark_results.csv", "r", encoding="utf-8") as f:
         reader = csv.DictReader(f)
+        if not reader.fieldnames:
+            raise ValueError("benchmark_results.csv is empty — run main.py first.")
+        missing = [c for c in REQUIRED_COLUMNS if c not in reader.fieldnames]
+        if missing:
+            raise ValueError(
+                "benchmark_results.csv is outdated (missing columns: "
+                + ", ".join(missing)
+                + "). Re-run main.py to regenerate results."
+            )
+
+        problems = []
+        baseline_oct, ghca_oct, heur_oct, ml_oct = [], [], [], []
+        baseline_lb, ghca_lb, heur_lb, ml_lb = [], [], [], []
+        baseline_cost, ghca_cost, heur_cost, ml_cost = [], [], [], []
+        pct_vs_baseline, pct_vs_ghca, pct_vs_heuristic = [], [], []
+
         for row in reader:
             problems.append(row["Problem"])
             baseline_oct.append(float(row["Baseline_OCT"]))
             ghca_oct.append(float(row["GHCA_OCT"]))
+            heur_oct.append(float(row["Heuristic_OCT"]))
             ml_oct.append(float(row["MLGHCA_OCT"]))
             baseline_lb.append(float(row["Baseline_LB"]))
             ghca_lb.append(float(row["GHCA_LB"]))
+            heur_lb.append(float(row["Heuristic_LB"]))
             ml_lb.append(float(row["MLGHCA_LB"]))
             baseline_cost.append(float(row["Baseline_Cost"]))
             ghca_cost.append(float(row["GHCA_Cost"]))
+            heur_cost.append(float(row["Heuristic_Cost"]))
             ml_cost.append(float(row["MLGHCA_Cost"]))
-            pct_improvement.append(float(row["Pct_Improvement"]))
+            pct_vs_baseline.append(float(row["Pct_Improvement_vs_Baseline"]))
+            pct_vs_ghca.append(float(row["Pct_Improvement_vs_GHCA"]))
+            pct_vs_heuristic.append(float(row["Pct_Improvement_vs_Heuristic"]))
 
-    return (problems, baseline_oct, ghca_oct, ml_oct,
-            baseline_lb, ghca_lb, ml_lb,
-            baseline_cost, ghca_cost, ml_cost,
-            pct_improvement)
+    return (problems,
+            baseline_oct, ghca_oct, heur_oct, ml_oct,
+            baseline_lb, ghca_lb, heur_lb, ml_lb,
+            baseline_cost, ghca_cost, heur_cost, ml_cost,
+            pct_vs_baseline, pct_vs_ghca, pct_vs_heuristic)
+
+
+def _improvement_bar_colors(values):
+    return ['green' if v > 0 else 'red' if v < 0 else 'gray' for v in values]
+
+
+def plot_improvement(ax, x, values, ylabel, title):
+    colors = _improvement_bar_colors(values)
+    ax.bar(x, values, color=colors, alpha=0.8, edgecolor='black', linewidth=0.5)
+    avg = np.mean(values)
+    ax.axhline(y=avg, color='blue', linestyle='--', linewidth=2,
+               label=f'Average: {round(avg, 2)}%')
+    ax.axhline(y=0, color='black', linewidth=0.8)
+    ax.set_ylabel(ylabel, fontsize=12)
+    ax.set_title(title, fontsize=13)
+    ax.legend()
+    ax.grid(True, alpha=0.3, axis='y')
 
 
 def plot_all():
-    (problems, baseline_oct, ghca_oct, ml_oct,
-     baseline_lb, ghca_lb, ml_lb,
-     baseline_cost, ghca_cost, ml_cost,
-     pct_improvement) = load_results()
+    (problems,
+     baseline_oct, ghca_oct, heur_oct, ml_oct,
+     baseline_lb, ghca_lb, heur_lb, ml_lb,
+     baseline_cost, ghca_cost, heur_cost, ml_cost,
+     pct_vs_baseline, pct_vs_ghca, pct_vs_heuristic) = load_results()
 
     x = np.arange(len(problems))
 
     # --------------------------------------------------------
     # GRAPH 1 — OCT Comparison across 40 problems
-    # Line graph like Figures 7-10 in base paper
     # --------------------------------------------------------
     fig, ax = plt.subplots(figsize=(14, 5))
 
@@ -58,12 +102,15 @@ def plot_all():
             label='Baseline', linewidth=1.5, markersize=4)
     ax.plot(x, ghca_oct, 'o-', color='blue',
             label='GHCA', linewidth=1.5, markersize=4)
+    ax.plot(x, heur_oct, 'D--', color='darkorange',
+            label='Heuristic-GHCA', linewidth=1.5, markersize=4)
     ax.plot(x, ml_oct, '^-', color='green',
             label='ML-GHCA (Ours)', linewidth=1.5, markersize=4)
 
     ax.set_xlabel("Problem Number", fontsize=12)
     ax.set_ylabel("Operational Completion Time (OCT)", fontsize=12)
-    ax.set_title("OCT Comparison: Baseline vs GHCA vs ML-GHCA", fontsize=13)
+    ax.set_title("OCT Comparison: Baseline vs GHCA vs Heuristic-GHCA vs ML-GHCA",
+                 fontsize=13)
     ax.set_xticks(x[::4])
     ax.set_xticklabels(problems[::4], rotation=45)
     ax.legend()
@@ -75,7 +122,6 @@ def plot_all():
 
     # --------------------------------------------------------
     # GRAPH 2 — Load Balance Score across 40 problems
-    # Lower is better — shows our load balancing contribution
     # --------------------------------------------------------
     fig, ax = plt.subplots(figsize=(14, 5))
 
@@ -83,12 +129,14 @@ def plot_all():
             label='Baseline', linewidth=1.5, markersize=4)
     ax.plot(x, ghca_lb, 'o-', color='blue',
             label='GHCA', linewidth=1.5, markersize=4)
+    ax.plot(x, heur_lb, 'D--', color='darkorange',
+            label='Heuristic-GHCA', linewidth=1.5, markersize=4)
     ax.plot(x, ml_lb, '^-', color='green',
             label='ML-GHCA (Ours)', linewidth=1.5, markersize=4)
 
     ax.set_xlabel("Problem Number", fontsize=12)
     ax.set_ylabel("Load Balance Score (Std Dev)", fontsize=12)
-    ax.set_title("Load Balance Comparison: Baseline vs GHCA vs ML-GHCA",
+    ax.set_title("Load Balance: Baseline vs GHCA vs Heuristic-GHCA vs ML-GHCA",
                  fontsize=13)
     ax.set_xticks(x[::4])
     ax.set_xticklabels(problems[::4], rotation=45)
@@ -101,16 +149,17 @@ def plot_all():
 
     # --------------------------------------------------------
     # GRAPH 3 — Combined Cost comparison (bar chart)
-    # Shows all three methods side by side clearly
     # --------------------------------------------------------
     fig, ax = plt.subplots(figsize=(14, 5))
 
-    width = 0.25
-    ax.bar(x - width, baseline_cost, width, label='Baseline',
+    width = 0.2
+    ax.bar(x - 1.5 * width, baseline_cost, width, label='Baseline',
            color='black', alpha=0.7)
-    ax.bar(x, ghca_cost, width, label='GHCA',
+    ax.bar(x - 0.5 * width, ghca_cost, width, label='GHCA',
            color='blue', alpha=0.7)
-    ax.bar(x + width, ml_cost, width, label='ML-GHCA (Ours)',
+    ax.bar(x + 0.5 * width, heur_cost, width, label='Heuristic-GHCA',
+           color='darkorange', alpha=0.7)
+    ax.bar(x + 1.5 * width, ml_cost, width, label='ML-GHCA (Ours)',
            color='green', alpha=0.7)
 
     ax.set_xlabel("Problem Number", fontsize=12)
@@ -127,39 +176,51 @@ def plot_all():
     print("Graph 3 saved — Combined cost bar chart")
 
     # --------------------------------------------------------
-    # GRAPH 4 — Percentage improvement across problems
-    # Shows how much our method improves over baseline
+    # GRAPH 4 — ML-GHCA improvement vs GHCA (primary comparison)
+    # Positive = ML-GHCA is better; negative = GHCA wins
     # --------------------------------------------------------
     fig, ax = plt.subplots(figsize=(14, 5))
 
-    colors = ['green' if p >= 15 else 'orange' if p >= 10
-              else 'red' for p in pct_improvement]
-
-    ax.bar(x, pct_improvement, color=colors, alpha=0.8, edgecolor='black',
-           linewidth=0.5)
-    ax.axhline(y=np.mean(pct_improvement), color='blue',
-               linestyle='--', linewidth=2,
-               label=f'Average: {round(np.mean(pct_improvement), 2)}%')
-
+    plot_improvement(
+        ax, x, pct_vs_ghca,
+        ylabel="Improvement over GHCA (%)",
+        title="ML-GHCA vs GHCA — Does the ML Layer Help?",
+    )
     ax.set_xlabel("Problem Number", fontsize=12)
-    ax.set_ylabel("Improvement over Baseline (%)", fontsize=12)
-    ax.set_title("Percentage Improvement of ML-GHCA over Baseline",
-                 fontsize=13)
     ax.set_xticks(x[::4])
     ax.set_xticklabels(problems[::4], rotation=45)
-    ax.legend()
-    ax.grid(True, alpha=0.3, axis='y')
     plt.tight_layout()
-    plt.savefig("results/graph4_improvement.png", dpi=150)
+    plt.savefig("results/graph4_improvement_vs_ghca.png", dpi=150)
     plt.close()
-    print("Graph 4 saved — Percentage improvement")
+    print("Graph 4 saved — Improvement vs GHCA")
+
+    # --------------------------------------------------------
+    # GRAPH 5 — ML-GHCA improvement vs Heuristic-GHCA (ablation)
+    # --------------------------------------------------------
+    fig, ax = plt.subplots(figsize=(14, 5))
+
+    plot_improvement(
+        ax, x, pct_vs_heuristic,
+        ylabel="Improvement over Heuristic-GHCA (%)",
+        title="ML-GHCA vs Heuristic-GHCA — Does ML Beat a Cheap Non-ML Sort?",
+    )
+    ax.set_xlabel("Problem Number", fontsize=12)
+    ax.set_xticks(x[::4])
+    ax.set_xticklabels(problems[::4], rotation=45)
+    plt.tight_layout()
+    plt.savefig("results/graph5_improvement_vs_heuristic.png", dpi=150)
+    plt.close()
+    print("Graph 5 saved — Improvement vs Heuristic-GHCA")
 
     print("\nAll graphs saved to results/ folder")
     print("Files:")
     print("  results/graph1_oct_comparison.png")
     print("  results/graph2_load_balance.png")
     print("  results/graph3_combined_cost.png")
-    print("  results/graph4_improvement.png")
+    print("  results/graph4_improvement_vs_ghca.png  (primary ML comparison)")
+    print("  results/graph5_improvement_vs_heuristic.png  (ablation)")
+    print(f"\nSanity check — avg improvement vs baseline: "
+          f"{round(np.mean(pct_vs_baseline), 2)}% (not the main ML claim)")
 
 
 if __name__ == "__main__":
